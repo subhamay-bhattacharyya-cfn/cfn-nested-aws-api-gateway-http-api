@@ -1,137 +1,267 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
-Description: 'Root CloudFormation template that invokes a nested S3 bucket stack'
+Description: 'API Gateway HTTP API with a Lambda proxy integration exposing GET /hello'
 
 Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label:
-          default: "Nested Stack Configuration"
-        Parameters:
-          - NestedStacksS3BucketName
-      - Label:
-          default: "Common Bucket Configuration"
+          default: "API Configuration"
         Parameters:
           - ProjectName
+          - ApiBaseName
           - Environment
+          - StageName
+          - RouteKey
+          - LambdaFunctionArn
+          - ApiDescription
       - Label:
-          default: "Bucket Configuration"
-        Parameters:
-          - BucketBaseName
-      - Label:
-          default: "Encryption Configuration"
-        Parameters:
-          - KmsKey
-          - EnableBucketKey
-      - Label:
-          default: "Advanced Configuration"
+          default: "CI Configuration"
         Parameters:
           - CiSuffix
     ParameterLabels:
-      NestedStacksS3BucketName:
-        default: "S3 Bucket Name"
       ProjectName:
         default: "Project Name"
-      BucketBaseName:
-        default: "Bucket Base Name"
+      ApiBaseName:
+        default: "API Base Name"
       Environment:
         default: "Environment"
+      StageName:
+        default: "Stage Name"
+      RouteKey:
+        default: "Route Key"
+      LambdaFunctionArn:
+        default: "Lambda Function ARN"
+      ApiDescription:
+        default: "API Description"
       CiSuffix:
         default: "CI Suffix"
-      KmsKey:
-        default: "KMS Key (ARN / Alias)"
-      EnableBucketKey:
-        default: "Enable S3 Bucket Key"
 
 Parameters:
-  NestedStacksS3BucketName:
-    Type: String
-    Default: "subhamay-cfn-templates-bucket-270453428528-us-east-1"
-    Description: "S3 bucket name where the nested CloudFormation template is stored"
-    MinLength: 3
-    MaxLength: 63
-    AllowedPattern: "^[a-z0-9][a-z0-9.-]*[a-z0-9]$"
-    ConstraintDescription: "S3 bucket name must be 3-63 characters, start and end with lowercase letter or number, and can contain hyphens and dots"
-
   ProjectName:
     Type: String
-    Default: "ztc-etl"
-    Description: "Project name to use as a bucket prefix"
+    Default: "cfn-nstd"
+    Description: "Project name used as the API name prefix"
     MinLength: 1
     MaxLength: 20
     AllowedPattern: "^[a-z0-9-]+$"
     ConstraintDescription: "Project name must be lowercase letters, numbers, and hyphens only"
 
-  BucketBaseName:
+  ApiBaseName:
     Type: String
-    Default: "csv-raw-data"
+    Default: "hello-http-api"
+    Description: "Base name for the API (account ID, environment, and region are appended)"
     MinLength: 1
-    MaxLength: 20
-    AllowedPattern: "^[a-z0-9.-]+$"
-    ConstraintDescription: "Bucket base name must be 1-20 characters and can only contain lowercase letters, numbers, hyphens, and dots"
-    Description: Base name for the S3 bucket (account ID, environment, and region will be appended)
-
-  KmsKey:
-    Type: String
-    Default: ""
-    AllowedPattern: "^(alias/[a-zA-Z0-9_-]+|arn:aws:kms:[a-z0-9-]+:[0-9]+:key/[a-zA-Z0-9-]+|[a-zA-Z0-9_-]+)?$"
-    ConstraintDescription: "KMS Key can be a key name (e.g., my-key, auto-converted to alias/my-key), a KMS key alias (e.g., alias/my-key), or a full KMS key ARN (e.g., arn:aws:kms:region:account:key/key-id), or leave empty for no KMS encryption"
-    Description: "Optional KMS Key for S3 bucket encryption. Accepts: key name (my-key), alias (alias/my-key), or ARN (arn:aws:kms:region:account:key/key-id). Plain key names are auto-converted to aliases."
-
-  EnableBucketKey:
-    Type: String
-    Default: "false"
-    AllowedValues:
-      - "true"
-      - "false"
-    Description: "Enable S3 Bucket Key for KMS encryption cost optimization (only applicable when KmsKey is provided)"
+    MaxLength: 40
+    AllowedPattern: "^[a-z0-9-]+$"
+    ConstraintDescription: "API base name must be lowercase letters, numbers, and hyphens only"
 
   Environment:
     Type: String
-    Default: devl
-    Description: "Deployment environment for the S3 bucket"
+    Default: "devl"
+    Description: "Deployment environment included in the API name"
+    AllowedPattern: "^[a-z0-9-]+$"
+    ConstraintDescription: "Environment must be lowercase letters, numbers, and hyphens only"
+
+  StageName:
+    Type: String
+    Default: "dev"
+    Description: "Name of the API Gateway stage (used in the invoke URL). Created by this template only for CI builds (when CiSuffix is set); otherwise it must already exist."
+    MinLength: 1
+    MaxLength: 128
+    AllowedPattern: "^[a-zA-Z0-9_-]+$"
+    ConstraintDescription: "Stage name may contain letters, numbers, hyphens, and underscores only"
+
+  RouteKey:
+    Type: String
+    Default: "GET /hello"
+    Description: "Route key in the form '<METHOD> /<path>' (e.g. GET /hello). Must not be $default."
+    AllowedPattern: "^(ANY|GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^ ]*$"
+    ConstraintDescription: "Route key must be an HTTP method (or ANY), a space, and a path starting with /, e.g. GET /hello"
+
+  LambdaFunctionArn:
+    Type: String
+    Default: ""
+    Description: "ARN of an existing Lambda function to integrate with the route. Required when CiSuffix is empty; leave empty for CI builds (the CI function is created instead)."
+    AllowedPattern: "^(arn:aws[a-zA-Z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[a-zA-Z0-9-_]+(:[a-zA-Z0-9-_]+)?)?$"
+    ConstraintDescription: "Must be empty or a Lambda function ARN, e.g. arn:aws:lambda:us-east-1:123456789012:function:my-function"
 
   CiSuffix:
     Type: String
     Default: ""
-    Description: "Optional CI suffix to append to the bucket name"
+    Description: "Optional CI prefix to append to the bucket name"
+
+  ApiDescription:
+    Type: String
+    Default: "Hello HTTP API created by CloudFormation"
+    MaxLength: 1024
+    Description: "Optional description for the API Gateway HTTP API"
+    ConstraintDescription: "API description must be 1024 characters or fewer"
+
+Conditions:
+  HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
+
+Rules:
+  RequireLambdaFunctionArnOutsideCi:
+    RuleCondition: !Equals [!Ref CiSuffix, ""]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref LambdaFunctionArn, ""]]
+        AssertDescription: "LambdaFunctionArn is required when CiSuffix is empty"
 
 Resources:
-  S3BucketNestedStack:
-    Type: AWS::CloudFormation::Stack
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+  CiLambdaRole:
+    Type: AWS::IAM::Role
+    Condition: HasCiSuffix
     Metadata:
       com.aws.cloudformation.Context:
-        why: "Invokes the nested S3 bucket CloudFormation template to create a versioned, encrypted S3 bucket with public access blocking and optional logging/website configuration"
-        must:
-          - "Nested template must be accessible at the specified S3 location"
-          - "IAM principal must have s3:GetObject permission on the template S3 bucket"
-          - "CloudFormation service must have permission to assume the required IAM role for S3 and KMS operations"
+        why: "Execution role for the CI test Lambda function, granting basic CloudWatch Logs write access"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
     Properties:
-      TemplateURL: !Sub https://${NestedStacksS3BucketName}.s3.us-east-1.amazonaws.com/cfn-nested-aws-s3-bucket/template.yaml
-      Parameters:
-        ProjectName: !Ref ProjectName
-        BucketBaseName: !Ref BucketBaseName
-        KmsKey: !Ref KmsKey
-        EnableBucketKey: !Ref EnableBucketKey
-        Environment: !Ref Environment
-        CiSuffix: !Ref CiSuffix
-      Tags:
-        - Key: ManagedBy
-          Value: RootStack
-        - Key: NestedStackPurpose
-          Value: S3BucketCreation
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  CiLambdaFunction:
+    Type: AWS::Lambda::Function
+    Condition: HasCiSuffix
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Hello-world backend created for CI builds, so the HTTP API route can be tested without an external function"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
+        must:
+          - "Handler must return an API Gateway payload format 2.0 response object (statusCode, headers, body), because LambdaIntegration uses PayloadFormatVersion 2.0"
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt CiLambdaRole.Arn
+      Timeout: 10
+      Code:
+        ZipFile: |
+          import json
+
+          def handler(event, context):
+              return {
+                  "statusCode": 200,
+                  "headers": {"Content-Type": "application/json"},
+                  "body": json.dumps({"message": "Hello from Lambda!"})
+              }
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "HTTP API that fronts the Lambda integration; name is derived from project, base name, account, environment, region and optional CI suffix"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
+    Properties:
+      Name: !If
+        - HasCiSuffix
+        - !Sub '${ProjectName}-${ApiBaseName}-${AWS::AccountId}-${Environment}-${AWS::Region}-${CiSuffix}'
+        - !Sub '${ProjectName}-${ApiBaseName}-${AWS::AccountId}-${Environment}-${AWS::Region}'
+      Description: !Ref ApiDescription
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - '*'
+
+  CiApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: HasCiSuffix
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Auto-deploying stage created for CI builds so the API is invocable at a stage URL"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
+        must:
+          - "StageName must match the StageName parameter, because HelloUrl is built from it"
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: !Ref StageName
+      AutoDeploy: true
+
+  LambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "AWS_PROXY integration that forwards requests to the Lambda function (CI function or the LambdaFunctionArn parameter)"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
+        must:
+          - "PayloadFormatVersion must stay '2.0', matching the Lambda response shape the function returns"
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !If [HasCiSuffix, !GetAtt CiLambdaFunction.Arn, !Ref LambdaFunctionArn]
+      PayloadFormatVersion: '2.0'
+
+  HttpApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: "Routes the RouteKey (default GET /hello) to the Lambda integration"
+        trust:
+          src: infer
+          conf: low
+          note: "rationale not documented"
+        must:
+          - "RouteKey must be in the form '<METHOD> /<path>', because HelloUrl derives the path from it"
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: !Ref RouteKey
+      Target: !Sub integrations/${LambdaIntegration}
+
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasCiSuffix
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CiLambdaFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*
 
 Outputs:
-  NestedStackId:
-    Description: "ID of the nested stack"
-    Value: !Ref S3BucketNestedStack
+  HttpApiId:
+    Description: "ID of the API Gateway HTTP API"
+    Value: !Ref HttpApi
 
-  S3BucketName:
-    Description: "Name of the S3 bucket created by the nested stack"
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketName
+  HttpApiEndpoint:
+    Description: "Base endpoint of the HTTP API (default execute-api URL)"
+    Value: !GetAtt HttpApi.ApiEndpoint
 
-  S3BucketArn:
-    Description: "ARN of the S3 bucket created by the nested stack"
-    Value: !GetAtt S3BucketNestedStack.Outputs.S3BucketArn
+  HelloUrl:
+    Description: "Invoke URL for the route key"
+    Value: !Join
+      - ''
+      - - https://
+        - !Ref HttpApi
+        - .execute-api.
+        - !Ref AWS::Region
+        - .
+        - !Ref AWS::URLSuffix
+        - /
+        - !Ref StageName
+        - !Select [1, !Split [' ', !Ref RouteKey]]

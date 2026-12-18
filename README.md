@@ -1,19 +1,75 @@
-# CloudFormation S3 Template Repository
+# CloudFormation Nested Stack Template : API Gateway HTTP API
 
 <!-- Row 1: Status - Most Important -->
-[![Release](https://img.shields.io/github/v/release/subhamay-bhattacharyya-cfn/cloudformation-template?label=Release)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/releases)&nbsp;[![Release Workflow](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/actions/workflows/ci.yaml/badge.svg)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/actions/workflows/ci.yaml)&nbsp;[![Issues](https://img.shields.io/github/issues/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/issues)&nbsp;[![Last Commit](https://img.shields.io/github/last-commit/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/commits)
+[![Release](https://img.shields.io/github/v/release/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api?label=Release)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/releases)&nbsp;[![Release Workflow](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/actions/workflows/ci.yaml/badge.svg)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/actions/workflows/ci.yaml)&nbsp;[![Issues](https://img.shields.io/github/issues/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/issues)&nbsp;[![Last Commit](https://img.shields.io/github/last-commit/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/commits)
 
 <!-- Row 2: Code Quality -->
-[![Top Language](https://img.shields.io/badge/Languages-Python%20%7C%20YAML-blue)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template)&nbsp;[![Commits](https://img.shields.io/github/commit-activity/t/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/commits)
+[![Top Language](https://img.shields.io/badge/Languages-YAML-blue)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)&nbsp;[![Commits](https://img.shields.io/github/commit-activity/t/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/commits)
 
 <!-- Row 3: Tech Stack -->
 [![CloudFormation](https://img.shields.io/badge/CloudFormation-IaC-orange?logo=amazonaws&logoColor=white)](https://aws.amazon.com/cloudformation/)&nbsp;[![Built with Claude Code](https://img.shields.io/badge/Built_with-Claude_Code-D97757?logo=anthropic&logoColor=white)](https://claude.ai/)
 
 <!-- Row 4: Repository Info -->
-[![Files](https://img.shields.io/github/directory-file-count/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template)&nbsp;[![Repo Size](https://img.shields.io/github/repo-size/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template)&nbsp;[![Release Date](https://img.shields.io/github/release-date/subhamay-bhattacharyya-cfn/cloudformation-template)](https://github.com/subhamay-bhattacharyya-cfn/cloudformation-template/releases)
+[![Files](https://img.shields.io/github/directory-file-count/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)&nbsp;[![Repo Size](https://img.shields.io/github/repo-size/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)&nbsp;[![Release Date](https://img.shields.io/github/release-date/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api)](https://github.com/subhamay-bhattacharyya-cfn/cfn-nested-aws-api-gateway-http-api/releases)
 
 <!-- Row 5: Custom Metrics -->
-[![Custom Endpoint](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/bsubhamay/2c4ac1c0f273857f54cf517c9d8ba316/raw/cloudformation-template.json)](https://gist.github.com/subhamay-bhattacharyya/2c4ac1c0f273857f54cf517c9d8ba316)
+[![Custom Endpoint](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/bsubhamay/4319671c52cebfe13de5f01673b32091/raw/cfn-nested-aws-api-gateway-http-api.json)](https://gist.github.com/subhamay-bhattacharyya/4319671c52cebfe13de5f01673b32091)
+
+---
+
+## HTTP API Stack (`cloudformation/template.yaml`)
+
+A CloudFormation template that creates an API Gateway HTTP API with a Lambda proxy integration and a `GET /hello` route by default.
+
+### Resources
+
+| Resource | Created when | Purpose |
+| --- | --- | --- |
+| `HttpApi` | Always | HTTP API (`AWS::ApiGatewayV2::Api`), named `{ProjectName}-{ApiBaseName}-{AccountId}-{Environment}-{Region}` (with `-{CiSuffix}` appended in CI builds) |
+| `LambdaIntegration` | Always | AWS_PROXY integration (payload format 2.0) to the CI function or `LambdaFunctionArn` |
+| `HttpApiRoute` | Always | Route for `RouteKey` (default `GET /hello`) |
+| `CiLambdaRole` | `CiSuffix` set | Execution role for the CI Lambda function |
+| `CiLambdaFunction` | `CiSuffix` set | Python 3.12 hello-world function for CI builds |
+| `CiApiStage` | `CiSuffix` set | Auto-deploying stage named by `StageName` |
+| `InvokePermission` | `CiSuffix` set | Lets API Gateway invoke the CI function |
+
+### HTTP API Parameters
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `ProjectName` | `cfn-nstd` | Prefix for the API name |
+| `ApiBaseName` | `hello-http-api` | Base name for the API |
+| `Environment` | `devl` | Environment included in the API name |
+| `StageName` | `dev` | Stage name used in the invoke URL |
+| `RouteKey` | `GET /hello` | Route in the form `<METHOD> /<path>` (not `$default`) |
+| `LambdaFunctionArn` | `""` | Existing Lambda function ARN. Required when `CiSuffix` is empty; leave empty for CI builds |
+| `ApiDescription` | `""` | Optional API description (max 1024 characters) |
+| `CiSuffix` | `""` | Optional CI suffix. When set, the CI Lambda function, role, stage, and permission are created |
+
+### HTTP API Outputs
+
+- `HttpApiId` — API ID
+- `HttpApiEndpoint` — Default `execute-api` endpoint
+- `HelloUrl` — Invoke URL for the route (`https://{ApiId}.execute-api.{Region}.{URLSuffix}/{StageName}/{path}`)
+
+### Deploy
+
+```bash
+aws cloudformation deploy \
+  --template-file cloudformation/template.yaml \
+  --stack-name cfn-nested-aws-api-gateway-http-api-stack \
+  --parameter-overrides \
+    ProjectName=cfn-nstd \
+    ApiBaseName=hello-http-api \
+    Environment=devl \
+    StageName=dev \
+    LambdaFunctionArn=arn:aws:lambda:us-east-1:111122223333:function:my-function \
+  --region us-east-1
+```
+
+For a CI build, set `CiSuffix` and omit `LambdaFunctionArn`. The template then creates its own function and stage.
+
+> **Note:** when `CiSuffix` is empty, the stage named by `StageName` must already exist on the API, because this template does not create it.
 
 ---
 

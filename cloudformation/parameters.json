@@ -1,7 +1,8 @@
 {
+  "ProjectName": "cfn-nested",
+  "ApiBaseName": "hello-http-api",
   "Environment": "devl",
-  "KmsKey": "SB-KMS",
-  "ProjectName": "cfn-nstd",
-  "BucketBaseName": "s3-nested-stack",
-  "CiSuffix": ""
+  "StageName": "dev",
+  "LambdaFunctionArn": "arn:aws:lambda:us-east-1:123456789012:function:replace-me",
+  "ApiDescription": "Hello HTTP API created by CloudFormation"
 }
