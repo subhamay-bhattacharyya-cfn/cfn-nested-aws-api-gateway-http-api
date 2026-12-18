@@ -1,8 +1,5 @@
 {
   "ProjectName": "cfn-nested",
-  "ApiBaseName": "hello-http-api",
-  "Environment": "devl",
-  "StageName": "dev",
-  "LambdaFunctionArn": "arn:aws:lambda:us-east-1:123456789012:function:replace-me",
-  "ApiDescription": "Hello HTTP API created by CloudFormation"
+  "ApiBaseName": "http-api",
+  "Environment": "devl"
 }

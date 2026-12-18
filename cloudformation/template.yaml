@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
-Description: 'API Gateway HTTP API with a Lambda proxy integration exposing GET /hello'
+Description: 'API Gateway HTTP API'
 
 Metadata:
   AWS::CloudFormation::Interface:
@@ -11,9 +11,6 @@ Metadata:
           - ProjectName
           - ApiBaseName
           - Environment
-          - StageName
-          - RouteKey
-          - LambdaFunctionArn
           - ApiDescription
       - Label:
           default: "CI Configuration"
@@ -26,12 +23,6 @@ Metadata:
         default: "API Base Name"
       Environment:
         default: "Environment"
-      StageName:
-        default: "Stage Name"
-      RouteKey:
-        default: "Route Key"
-      LambdaFunctionArn:
-        default: "Lambda Function ARN"
       ApiDescription:
         default: "API Description"
       CiSuffix:
@@ -59,37 +50,18 @@ Parameters:
   Environment:
     Type: String
     Default: "devl"
+    AllowedValues: 
+      - devl
+      - test
+      - prod
     Description: "Deployment environment included in the API name"
     AllowedPattern: "^[a-z0-9-]+$"
     ConstraintDescription: "Environment must be lowercase letters, numbers, and hyphens only"
 
-  StageName:
-    Type: String
-    Default: "dev"
-    Description: "Name of the API Gateway stage (used in the invoke URL). Created by this template only for CI builds (when CiSuffix is set); otherwise it must already exist."
-    MinLength: 1
-    MaxLength: 128
-    AllowedPattern: "^[a-zA-Z0-9_-]+$"
-    ConstraintDescription: "Stage name may contain letters, numbers, hyphens, and underscores only"
-
-  RouteKey:
-    Type: String
-    Default: "GET /hello"
-    Description: "Route key in the form '<METHOD> /<path>' (e.g. GET /hello). Must not be $default."
-    AllowedPattern: "^(ANY|GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^ ]*$"
-    ConstraintDescription: "Route key must be an HTTP method (or ANY), a space, and a path starting with /, e.g. GET /hello"
-
-  LambdaFunctionArn:
-    Type: String
-    Default: ""
-    Description: "ARN of an existing Lambda function to integrate with the route. Required when CiSuffix is empty; leave empty for CI builds (the CI function is created instead)."
-    AllowedPattern: "^(arn:aws[a-zA-Z-]*:lambda:[a-z0-9-]+:[0-9]{12}:function:[a-zA-Z0-9-_]+(:[a-zA-Z0-9-_]+)?)?$"
-    ConstraintDescription: "Must be empty or a Lambda function ARN, e.g. arn:aws:lambda:us-east-1:123456789012:function:my-function"
-
   CiSuffix:
     Type: String
     Default: ""
-    Description: "Optional CI prefix to append to the bucket name"
+    Description: "Optional CI suffix appended to the API name"
 
   ApiDescription:
     Type: String
@@ -101,68 +73,12 @@ Parameters:
 Conditions:
   HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
 
-Rules:
-  RequireLambdaFunctionArnOutsideCi:
-    RuleCondition: !Equals [!Ref CiSuffix, ""]
-    Assertions:
-      - Assert: !Not [!Equals [!Ref LambdaFunctionArn, ""]]
-        AssertDescription: "LambdaFunctionArn is required when CiSuffix is empty"
-
 Resources:
-  CiLambdaRole:
-    Type: AWS::IAM::Role
-    Condition: HasCiSuffix
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: "Execution role for the CI test Lambda function, granting basic CloudWatch Logs write access"
-        trust:
-          src: infer
-          conf: low
-          note: "rationale not documented"
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-
-  CiLambdaFunction:
-    Type: AWS::Lambda::Function
-    Condition: HasCiSuffix
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: "Hello-world backend created for CI builds, so the HTTP API route can be tested without an external function"
-        trust:
-          src: infer
-          conf: low
-          note: "rationale not documented"
-        must:
-          - "Handler must return an API Gateway payload format 2.0 response object (statusCode, headers, body), because LambdaIntegration uses PayloadFormatVersion 2.0"
-    Properties:
-      Runtime: python3.12
-      Handler: index.handler
-      Role: !GetAtt CiLambdaRole.Arn
-      Timeout: 10
-      Code:
-        ZipFile: |
-          import json
-
-          def handler(event, context):
-              return {
-                  "statusCode": 200,
-                  "headers": {"Content-Type": "application/json"},
-                  "body": json.dumps({"message": "Hello from Lambda!"})
-              }
-
   HttpApi:
     Type: AWS::ApiGatewayV2::Api
     Metadata:
       com.aws.cloudformation.Context:
-        why: "HTTP API that fronts the Lambda integration; name is derived from project, base name, account, environment, region and optional CI suffix"
+        why: "HTTP API; name is derived from project, base name, account, environment, region and optional CI suffix"
         trust:
           src: infer
           conf: low
@@ -184,65 +100,6 @@ Resources:
         AllowHeaders:
           - '*'
 
-  CiApiStage:
-    Type: AWS::ApiGatewayV2::Stage
-    Condition: HasCiSuffix
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: "Auto-deploying stage created for CI builds so the API is invocable at a stage URL"
-        trust:
-          src: infer
-          conf: low
-          note: "rationale not documented"
-        must:
-          - "StageName must match the StageName parameter, because HelloUrl is built from it"
-    Properties:
-      ApiId: !Ref HttpApi
-      StageName: !Ref StageName
-      AutoDeploy: true
-
-  LambdaIntegration:
-    Type: AWS::ApiGatewayV2::Integration
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: "AWS_PROXY integration that forwards requests to the Lambda function (CI function or the LambdaFunctionArn parameter)"
-        trust:
-          src: infer
-          conf: low
-          note: "rationale not documented"
-        must:
-          - "PayloadFormatVersion must stay '2.0', matching the Lambda response shape the function returns"
-    Properties:
-      ApiId: !Ref HttpApi
-      IntegrationType: AWS_PROXY
-      IntegrationUri: !If [HasCiSuffix, !GetAtt CiLambdaFunction.Arn, !Ref LambdaFunctionArn]
-      PayloadFormatVersion: '2.0'
-
-  HttpApiRoute:
-    Type: AWS::ApiGatewayV2::Route
-    Metadata:
-      com.aws.cloudformation.Context:
-        why: "Routes the RouteKey (default GET /hello) to the Lambda integration"
-        trust:
-          src: infer
-          conf: low
-          note: "rationale not documented"
-        must:
-          - "RouteKey must be in the form '<METHOD> /<path>', because HelloUrl derives the path from it"
-    Properties:
-      ApiId: !Ref HttpApi
-      RouteKey: !Ref RouteKey
-      Target: !Sub integrations/${LambdaIntegration}
-
-  InvokePermission:
-    Type: AWS::Lambda::Permission
-    Condition: HasCiSuffix
-    Properties:
-      Action: lambda:InvokeFunction
-      FunctionName: !Ref CiLambdaFunction
-      Principal: apigateway.amazonaws.com
-      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*
-
 Outputs:
   HttpApiId:
     Description: "ID of the API Gateway HTTP API"
@@ -251,17 +108,3 @@ Outputs:
   HttpApiEndpoint:
     Description: "Base endpoint of the HTTP API (default execute-api URL)"
     Value: !GetAtt HttpApi.ApiEndpoint
-
-  HelloUrl:
-    Description: "Invoke URL for the route key"
-    Value: !Join
-      - ''
-      - - https://
-        - !Ref HttpApi
-        - .execute-api.
-        - !Ref AWS::Region
-        - .
-        - !Ref AWS::URLSuffix
-        - /
-        - !Ref StageName
-        - !Select [1, !Split [' ', !Ref RouteKey]]

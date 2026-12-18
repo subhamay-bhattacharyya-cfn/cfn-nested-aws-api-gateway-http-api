@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-This is a **CloudFormation template repository** that defines an **API Gateway HTTP API** with a Lambda proxy integration and a route (default `GET /hello`). It deploys as a single root stack from `cloudformation/template.yaml`.
+This is a **CloudFormation template repository** that defines a single **API Gateway HTTP API** (`AWS::ApiGatewayV2::Api`). It deploys as a single root stack from `cloudformation/template.yaml`.
 
 **Key characteristics:**
 
-- One root template, no nested stacks
-- Optional CI build path that creates its own Lambda function, role, stage, and permission
+- One root template with one resource, `HttpApi`
+- No nested stacks, routes, integrations, stages, or Lambda functions
 - Parameter-driven API name: `{ProjectName}-{ApiBaseName}-{AccountId}-{Environment}-{Region}[-{CiSuffix}]`
 - GitHub Actions CI that delegates deployment to a reusable workflow
 - AWS OIDC authentication for CI deployments
@@ -18,7 +18,7 @@ This is a **CloudFormation template repository** that defines an **API Gateway H
 
 ```text
 cloudformation/
-├── template.yaml                 # Root template: HTTP API, integration, route, permission
+├── template.yaml                 # Root template: HTTP API resource, parameters, outputs
 ├── parameters.json               # Parameter values used for deploys
 └── stack-config.json             # Stack name, template path, parameter file path (read by CI)
 
@@ -42,7 +42,7 @@ README.md                         # Usage and parameter documentation
 
 ## Development Commands
 
-Lint the template locally (cfn-lint is the tool CI-adjacent checks use):
+Lint the template locally:
 
 ```bash
 cfn-lint cloudformation/template.yaml
@@ -66,12 +66,10 @@ aws cloudformation deploy \
     ProjectName=cfn-nstd \
     ApiBaseName=hello-http-api \
     Environment=devl \
-    StageName=dev \
-    LambdaFunctionArn=<existing-function-arn> \
   --region us-east-1
 ```
 
-Omit `LambdaFunctionArn` for a CI build and set `CiSuffix` instead.
+Add `CiSuffix=<value>` to the overrides for a CI build.
 
 ## Template Architecture
 
@@ -79,48 +77,35 @@ Omit `LambdaFunctionArn` for a CI build and set `CiSuffix` instead.
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `ProjectName` | `cfn-nstd` | Prefix for the API name |
-| `ApiBaseName` | `hello-http-api` | Base name for the API |
-| `Environment` | `devl` | Environment component of the API name |
-| `StageName` | `dev` | Stage name used in the invoke URL |
-| `RouteKey` | `GET /hello` | Route in the form `<METHOD> /<path>`; `$default` is not allowed |
-| `LambdaFunctionArn` | `""` | Existing Lambda ARN. Must be non-empty when `CiSuffix` is empty |
-| `ApiDescription` | `""` | API description, max 1024 characters |
-| `CiSuffix` | `""` | When set, enables the CI path and is appended to the API name |
+| `ProjectName` | `cfn-nstd` | Prefix for the API name. Lowercase letters, numbers, hyphens; 1–20 characters |
+| `ApiBaseName` | `hello-http-api` | Base name for the API. Lowercase letters, numbers, hyphens; 1–40 characters |
+| `Environment` | `devl` | Environment component of the API name. `AllowedValues`: `devl`, `test`, `prod` |
+| `CiSuffix` | `""` | Appended to the API name when non-empty |
+| `ApiDescription` | `Hello HTTP API created by CloudFormation` | API description, max 1024 characters |
 
-### Conditions and Rules
+### Conditions
 
-- `HasCiSuffix`: true when `CiSuffix` is non-empty. Gates the CI resources below.
-- A `Rules` block requires `LambdaFunctionArn` when `CiSuffix` is empty. Rules cannot use the `Condition` function, so the rule compares `CiSuffix` directly.
+- `HasCiSuffix`: true when `CiSuffix` is non-empty. Used by `HttpApi` to choose the name.
 
 ### Resources
 
-| Resource | Created when | Purpose |
+| Resource | Type | Notes |
 | --- | --- | --- |
-| `HttpApi` | Always | HTTP API; `Name` uses `!If [HasCiSuffix, ...]` |
-| `LambdaIntegration` | Always | AWS_PROXY integration, payload format 2.0 |
-| `HttpApiRoute` | Always | Route for `RouteKey` |
-| `CiLambdaRole` | `HasCiSuffix` | Execution role for the CI function |
-| `CiLambdaFunction` | `HasCiSuffix` | Python 3.12 hello-world function |
-| `CiApiStage` | `HasCiSuffix` | Auto-deploying stage named by `StageName` |
-| `InvokePermission` | `HasCiSuffix` | Lets API Gateway invoke the CI function |
-
-`LambdaIntegration` uses the CI function ARN when `HasCiSuffix` is true and `LambdaFunctionArn` otherwise.
+| `HttpApi` | `AWS::ApiGatewayV2::Api` | `ProtocolType: HTTP`; CORS allows `GET`, `POST`, `OPTIONS` from any origin; `Name` uses `!If [HasCiSuffix, ...]` |
 
 ### Outputs
 
-- `HttpApiId`, `HttpApiEndpoint`
-- `HelloUrl`: `https://{ApiId}.execute-api.{Region}.{URLSuffix}/{StageName}/{path from RouteKey}`
+- `HttpApiId`: the API ID
+- `HttpApiEndpoint`: the default `execute-api` endpoint
 
 ### Metadata
 
-Resources that carry architectural weight have `Metadata.com.aws.cloudformation.Context` with `why`, `trust`, and, where a violation breaks the system, `must`. When a rationale is not documented, `trust` is `{src: infer, conf: low, note: "rationale not documented"}`. Keep this block when adding or changing those resources.
+Resources that carry architectural weight have `Metadata.com.aws.cloudformation.Context` with `why`, `trust`, and, where a violation breaks the system, `must`. When a rationale is not documented, `trust` is `{src: infer, conf: low, note: "rationale not documented"}`. Keep this block when adding or changing those resources. `HttpApi` currently has this block.
 
 ### Known Constraints
 
-- When `CiSuffix` is empty, the stage named by `StageName` must already exist on the API. The template does not create it, so `HelloUrl` returns 404 without it.
-- `InvokePermission` exists only in CI builds. In a non-CI deploy, the external function in `LambdaFunctionArn` has no permission for API Gateway to invoke it unless one is created outside this stack.
-- `PayloadFormatVersion` must stay `'2.0'` to match the Lambda response shape.
+- The template creates no routes, integrations, or stages. The API has no invocable paths until those are added to the template or created separately.
+- `Environment` is restricted to `devl`, `test`, and `prod`. Changing the allowed values requires updating the parameter definition and the README.
 
 ## CI/CD
 
